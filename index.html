@@ -1,0 +1,234 @@
+<!DOCTYPE html><html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>House Edge Analyzer</title>
+<style>
+body{
+  margin:0;
+  font-family: monospace;
+  background:#05060a;
+  color:#00e5ff;
+}
+.container{
+  max-width:1100px;
+  margin:auto;
+  padding:20px;
+}
+.title{
+  font-size:26px;
+  letter-spacing:3px;
+  color:#00f0ff;
+  margin-bottom:15px;
+}
+.card{
+  background:#0a0f1c;
+  border:1px solid #00e5ff55;
+  padding:15px;
+  border-radius:12px;
+  margin-bottom:15px;
+  box-shadow:0 0 20px #00f0ff22;
+}
+.row{
+  display:flex;
+  gap:10px;
+  margin-bottom:10px;
+  flex-wrap:wrap;
+}
+input,select{
+  background:black;
+  border:1px solid #00e5ff;
+  color:#00e5ff;
+  padding:8px;
+  width:140px;
+}
+button{
+  background:transparent;
+  border:1px solid #00e5ff;
+  color:#00e5ff;
+  padding:8px 12px;
+  cursor:pointer;
+}
+button:hover{
+  box-shadow:0 0 10px #00f0ff55;
+}
+.small{
+  font-size:12px;
+  color:#66d9ff;
+  line-height:1.5;
+}
+canvas{
+  background:#05060a;
+  border:1px solid #00e5ff55;
+  width:100%;
+  height:260px;
+}
+.tab{
+  margin-top:10px;
+}
+</style>
+</head>
+<body><div class="container"><div class="title">HouseEdgeAnalyzer</div><div class="card">
+  <div>Expected Value (EV): <span id="ev">0</span></div>
+  <div>House Edge: <span id="he">0</span></div>
+  <div>Variance (Risk): <span id="var">0</span></div>
+  <div>Kelly Fraction: <span id="kelly">0</span></div>
+  <div>Bankroll: <span id="bank">1000</span></div>
+</div><div class="card small">
+  <b>Theory:</b><br>
+  EV = average long-term gain/loss per bet.<br>
+  House Edge = casino advantage = -EV.<br>
+  Variance = risk volatility measure.<br>
+  Kelly = optimal betting fraction for growth.
+</div><div class="card">
+  <select id="preset" onchange="loadPreset()">
+    <option value="custom">Custom Model</option>
+    <option value="coin">Fair Coin</option>
+    <option value="roulette">European Roulette</option>
+    <option value="slots">Basic Slots</option>
+  </select><button onclick="addRow()">ADD OUTCOME</button> <button onclick="runMonteCarlo()">RUN MONTE CARLO</button> <button onclick="toggleView()">TOGGLE VIEW</button>
+
+</div><div id="inputs"></div><div class="card">
+  <div>Normalized Distribution</div>
+  <div id="norm"></div>
+</div><div class="card">
+  <canvas id="chart" width="1000" height="260"></canvas>
+</div><div class="card small">
+EV = Σ(P×W) | House Edge = -EV | Variance = Σ P(W-EV)^2 | Kelly optimizes bankroll growth
+</div><script>
+let data=[{p:0.5,w:100},{p:0.5,w:-100}];
+let bankroll=1000;
+let viewMode="bank";
+
+function normalize(arr){
+  let s=arr.reduce((a,b)=>a+(+b.p||0),0);
+  return s?arr.map(x=>({...x,p:x.p/s})):arr;
+}
+
+function calc(){
+  let norm=normalize(data);
+
+  let ev=norm.reduce((a,x)=>a+x.p*x.w,0);
+  let he=-ev;
+
+  let variance=norm.reduce((a,x)=>{
+    let d=x.w-ev;
+    return a+x.p*d*d;
+  },0);
+
+  let kelly=ev>0?Math.max(0,ev/(variance||1)):0;
+
+  document.getElementById("ev").innerText=ev.toFixed(3);
+  document.getElementById("he").innerText=he.toFixed(3);
+  document.getElementById("var").innerText=variance.toFixed(3);
+  document.getElementById("kelly").innerText=kelly.toFixed(4);
+  document.getElementById("bank").innerText=bankroll.toFixed(2);
+
+  let html="";
+  norm.forEach((x,i)=>{
+    html+=`Outcome ${i+1}: P=${x.p.toFixed(3)} | W=${x.w}<br>`;
+  });
+  document.getElementById("norm").innerHTML=html;
+
+  renderInputs();
+  draw();
+}
+
+function renderInputs(){
+  let html="";
+  data.forEach((x,i)=>{
+    html+=`
+    <div class='row'>
+      <input type='number' step='0.01' value='${x.p}' onchange='updateP(${i},this.value)'>
+      <input type='number' value='${x.w}' onchange='updateW(${i},this.value)'>
+      <button onclick='removeRow(${i})'>X</button>
+    </div>`;
+  });
+  document.getElementById("inputs").innerHTML=html;
+}
+
+function updateP(i,v){data[i].p=parseFloat(v);calc();}
+function updateW(i,v){data[i].w=parseFloat(v);calc();}
+function removeRow(i){data.splice(i,1);calc();}
+function addRow(){data.push({p:0.1,w:0});calc();}
+
+function loadPreset(){
+  let v=document.getElementById("preset").value;
+  if(v=="coin") data=[{p:0.5,w:1},{p:0.5,w:-1}];
+  if(v=="roulette") data=[{p:18/37,w:1},{p:19/37,w:-1}];
+  if(v=="slots") data=[{p:0.4,w:3},{p:0.6,w:-1}];
+  calc();
+}
+
+function runMonteCarlo(){
+  let norm=normalize(data);
+  let runs=2000;
+  let bal=1000;
+  let history=[];
+
+  for(let i=0;i<runs;i++){
+    let r=Math.random();
+    let acc=0;
+    for(let x of norm){
+      acc+=x.p;
+      if(r<=acc){bal+=x.w;break;}
+    }
+    history.push(bal);
+  }
+
+  bankroll=bal;
+  viewMode="bank";
+  drawHistory(history);
+  document.getElementById("bank").innerText=bankroll.toFixed(2);
+}
+
+function draw(){
+  let c=document.getElementById("chart");
+  let ctx=c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+
+  ctx.strokeStyle="#00e5ff";
+  ctx.beginPath();
+
+  let norm=normalize(data);
+  let step=c.width/norm.length;
+
+  norm.forEach((v,i)=>{
+    let y=c.height/2 - v.w*5;
+    if(i===0) ctx.moveTo(0,y);
+    else ctx.lineTo(i*step,y);
+  });
+
+  ctx.stroke();
+}
+
+function drawHistory(h){
+  let c=document.getElementById("chart");
+  let ctx=c.getContext("2d");
+  ctx.clearRect(0,0,c.width,c.height);
+
+  let max=Math.max(...h);
+  let min=Math.min(...h);
+  let range=max-min||1;
+
+  ctx.strokeStyle="#00ff99";
+  ctx.beginPath();
+
+  h.forEach((v,i)=>{
+    let x=(i/h.length)*c.width;
+    let y=c.height - ((v-min)/range)*c.height;
+    if(i===0) ctx.moveTo(x,y);
+    else ctx.lineTo(x,y);
+  });
+
+  ctx.stroke();
+}
+
+function toggleView(){
+  viewMode=viewMode==="bank"?"dist":"bank";
+}
+
+calc();
+</script></div>
+</body>
+</html>
